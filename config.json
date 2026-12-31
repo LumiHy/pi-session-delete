@@ -1,0 +1,8 @@
+{
+  "protectNames": [
+    "package.json", "package-lock.json", "pnpm-lock.yaml", "tsconfig.json", "pyproject.toml",
+    "requirements.txt", "Cargo.toml", "go.mod", "AGENTS.md", "CLAUDE.md"
+  ],
+  "officeArchives": [".pptx", ".docx", ".xlsx", ".epub", ".odt", ".ods", ".odp"],
+  "maxCandidates": 300
+}

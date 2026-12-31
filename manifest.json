@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.lumihy.session-delete",
+  "name": "删除会话并清理脚本",
+  "version": "1.0.0",
+  "description": "右键侧栏会话即可删除对话，并清理这次对话在工作区里产生的脚本与临时文件；交付文件默认保留，会话可锁定防止误删。",
+  "author": "LumiHy",
+  "license": "MIT",
+  "homepage": "https://github.com/LumiHy/pi-session-delete",
+  "categories": [
+    "productivity",
+    "client-system"
+  ],
+  "changelog": "1.0.0：首个公开版本 —— 侧栏右键菜单删除会话并清理该会话产生的文件、交付文件保护、会话锁定（宿主强制）。",
+  "safetyNotes": "Deletes only the session you pick, and moves to the Windows Recycle Bin only the files that this session itself created inside its workspace. Delivered files are unticked by default. Locked sessions are refused inside the host, not just hidden in the UI. Nothing is sent over the network: the plugin only reads local session logs and the local workspace.",
+  "i18n": {
+    "en": {
+      "name": "Delete session and clean its files",
+      "description": "Right-click a sidebar session to delete the conversation and clean the scripts, logs and temp files that conversation produced in its workspace. Delivered files are kept by default; sessions can be locked so deletion is refused.",
+      "safetyNotes": "Deletes only the session you pick, and moves to the Windows Recycle Bin only the files that this session itself created inside its workspace. Delivered files are unticked by default. Locked sessions are refused inside the host, not just hidden in the UI. Nothing is sent over the network: the plugin only reads local session logs and the local workspace."
+    },
+    "zh-CN": {
+      "name": "删除会话并清理脚本",
+      "description": "右键侧栏会话即可删除对话，并清理这次对话在工作区里产生的脚本、日志与临时文件；交付文件默认保留，会话可锁定以防误删。",
+      "safetyNotes": "只删除你选中的会话，并且只把这次会话自己在工作区里新建的文件移入回收站（可还原）；交付文件默认不勾选；已锁定的会话由宿主直接拒绝删除，不只是界面上禁用。插件不访问网络，只读取本机会话日志与本地工作区。"
+    }
+  },
+  "main": "main.js",
+  "ui": {
+    "panel": "renderer/index.html",
+    "title": {
+      "en": "Delete session and clean its files",
+      "zh-CN": "删除会话并清理脚本"
+    },
+    "width": 760,
+    "height": 640
+  },
+  "contributes": {
+    "commands": [
+      {
+        "id": "io.github.lumihy.session-delete.open",
+        "title": "删除会话并清理脚本 · Delete session and clean its files",
+        "keywords": [
+          "delete",
+          "session",
+          "cleanup",
+          "脚本",
+          "删除",
+          "会话",
+          "清理"
+        ],
+        "category": "会话 Session"
+      }
+    ]
+  },
+  "permissions": [
+    "ui.panel",
+    "session.read.all",
+    "session.delete.all",
+    "fs.read",
+    "fs.delete",
+    "renderer.extension"
+  ],
+  "engines": {
+    "piDesktop": ">=0.2.0"
+  },
+  "activationEvents": [
+    "onCommand:io.github.lumihy.session-delete.open",
+    "onStartup"
+  ],
+  "renderer": "renderer/menu-hook.js",
+  "rendererActions": [
+    "plugin.call"
+  ],
+  "rendererCallMethods": [
+    "open-panel",
+    "lock-state",
+    "toggle-lock"
+  ]
+}

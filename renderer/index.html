@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="pi-plugin-chrome" content="v2" />
+    <title></title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #181818;
+        --surface: #212121;
+        --fg: #ffffff;
+        --muted: color-mix(in oklab, #ffffff 55%, transparent);
+        --border: color-mix(in oklab, #ffffff 12%, transparent);
+        --accent: #ffffff;
+        --danger: #e5534b;
+      }
+      :root[data-base="light"] {
+        color-scheme: light;
+        --bg: #ffffff;
+        --surface: #f9f9f9;
+        --fg: #1a1c1f;
+        --muted: #5d5d5d;
+        --border: color-mix(in oklab, #1a1c1f 12%, transparent);
+        --accent: #1a1c1f;
+        --danger: #d9483b;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        padding: var(--pi-plugin-titlebar-height, 0px) 16px 16px;
+        overflow: auto;
+        font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        background: var(--bg);
+        color: var(--fg);
+      }
+      main { display: flex; flex-direction: column; gap: 12px; max-width: 880px; margin: 0 auto; }
+      h1 { margin: 0; font-size: 17px; font-weight: 600; }
+      .card { border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; background: var(--surface); }
+      .muted { color: var(--muted); }
+      .hint { color: var(--muted); font-size: 12px; }
+      select {
+        width: 100%; margin-top: 8px; padding: 7px 10px; border-radius: 8px;
+        border: 1px solid var(--border); background: var(--bg); color: var(--fg); font: inherit;
+      }
+      button {
+        border: 1px solid var(--border); border-radius: 8px; padding: 8px 14px;
+        background: var(--bg); color: var(--fg); cursor: pointer; font: inherit;
+      }
+      button.primary { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+      button.danger { background: var(--danger); color: #fff; border-color: var(--danger); }
+      button:disabled { opacity: 0.5; cursor: default; }
+      button:hover:not(:disabled) { opacity: 0.85; }
+      .row { display: flex; gap: 8px; align-items: center; }
+      .spread { justify-content: space-between; }
+      .files { list-style: none; margin: 10px 0 0; padding: 0; max-height: 42vh; overflow: auto; border: 1px solid var(--border); border-radius: 10px; }
+      .files li { display: flex; gap: 10px; align-items: flex-start; padding: 6px 10px; border-bottom: 1px solid var(--border); }
+      .files li:last-child { border-bottom: 0; }
+      .files .path { flex: 1; font-family: Consolas, Menlo, monospace; font-size: 12px; word-break: break-all; }
+      .files .size { color: var(--muted); font-size: 12px; white-space: nowrap; }
+      .banner { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; white-space: pre-wrap; word-break: break-word; }
+      .banner.ok { border-color: color-mix(in oklab, #2da44e 55%, transparent); }
+      .banner.error { border-color: var(--danger); }
+      .banner ul { margin: 6px 0 0; padding-left: 18px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="row spread">
+        <h1 id="title"></h1>
+        <button id="refresh" type="button"></button>
+      </div>
+      <div class="card">
+        <div class="hint" id="pickHint"></div>
+        <select id="session"></select>
+        <div class="hint" id="meta" style="margin-top: 8px"></div>
+      </div>
+      <div class="card" id="planCard">
+        <div class="row spread"><div id="planSummary" class="muted"></div><div class="row"><button id="selectAll" type="button" style="padding:4px 10px;font-size:12px"></button><button id="selectNone" type="button" style="padding:4px 10px;font-size:12px"></button></div></div>
+        <div id="liveNote" class="hint" style="display: none; margin-top: 6px"></div>
+        <div id="lockNote" class="hint" style="display: none; margin-top: 6px; color: var(--danger)"></div>
+        <ul id="files" class="files" style="display: none"></ul>
+        <div id="notes" class="hint" style="margin-top: 6px"></div>
+      </div>
+      <div class="row" style="justify-content: flex-end">
+        <button id="lockToggle" type="button"></button>
+        <button id="sessionOnly" type="button" class="danger"></button>
+        <button id="withFiles" type="button" class="primary"></button>
+      </div>
+      <div id="banner" class="banner" style="display: none"></div>
+    </main>
+    <script src="app.js"></script>
+  </body>
+</html>
