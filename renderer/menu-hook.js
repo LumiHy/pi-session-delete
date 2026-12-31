@@ -39,40 +39,135 @@ export async function onLoad(api) {
   }
   const openLabel = () => (isChinese() ? '删除会话并清理脚本…' : 'Delete session and clean its files…')
 
-  /** Clone a native menu item, strip submenu/state attrs, return { clone, setLabel }. */
+  // ---- red padlock next to every locked session in the sidebar --------------------
+  const LOCK_MARK = 'data-pi-sd-lockmark'
+  const PADLOCK_SVG = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2.5"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg>'
+  let lockedIds = new Set()
+  let markTimer = null
+  let markObserver = null
+  let markInterval = null
+  let marking = false
+  const markLabel = () => (isChinese() ? '已锁定（禁止删除）' : 'Locked (deletion blocked)')
+  const makeLockMark = () => {
+    const mark = document.createElement('span')
+    mark.setAttribute(LOCK_MARK, '1')
+    mark.setAttribute('role', 'img')
+    mark.setAttribute('aria-label', markLabel())
+    mark.title = markLabel()
+    mark.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;width:14px;height:14px;margin-right:4px;color:#dc2626;pointer-events:none;'
+    mark.innerHTML = PADLOCK_SVG
+    return mark
+  }
+  const applyLockMarks = () => {
+    marking = true
+    try {
+      for (const row of document.querySelectorAll('[data-sidebar-session-row]')) {
+        const id = row.getAttribute('data-sidebar-session-row') || ''
+        const locked = id !== '' && lockedIds.has(id)
+        const existing = row.querySelector('[' + LOCK_MARK + ']')
+        if (!locked) { if (existing) existing.remove(); continue }
+        if (existing) {
+          if (existing.title !== markLabel()) { existing.title = markLabel(); existing.setAttribute('aria-label', markLabel()) }
+          continue
+        }
+        const mark = makeLockMark()
+        const title = row.querySelector('.thread-item-title')
+        if (title && title.parentElement) title.parentElement.insertBefore(mark, title)
+        else row.insertBefore(mark, row.firstElementChild || null)
+      }
+    } catch (error) {}
+    marking = false
+  }
+  const adoptLockIds = (data) => {
+    if (!data) return
+    if (Array.isArray(data.ids)) {
+      lockedIds = new Set(data.ids.map(String))
+      applyLockMarks()
+      return
+    }
+    const sid = typeof data.sessionId === 'string' ? data.sessionId : ''
+    if (sid !== '' && typeof data.locked === 'boolean') {
+      if (data.locked) lockedIds.add(sid)
+      else lockedIds.delete(sid)
+      applyLockMarks()
+    }
+  }
+  const refreshLockIds = async () => {
+    try {
+      const res = await api.dispatch('plugin.call', { method: 'lock-state', args: { sessionId: '' } })
+      const data = res && res.data ? res.data : res
+      if (data && data.ok === true) adoptLockIds(data)
+    } catch (error) {}
+  }
+  const scheduleMarks = () => {
+    if (markTimer) return
+    markTimer = setTimeout(() => { markTimer = null; if (!marking) applyLockMarks() }, 150)
+  }
+  const startMarkers = () => {
+    if (markObserver) return
+    try {
+      markObserver = new MutationObserver((records) => {
+        if (marking) return
+        for (const rec of records) {
+          const target = rec.target
+          const el = target && target.nodeType === 1 ? target : target && target.parentElement
+          if (el && typeof el.closest === 'function' && el.closest('.sidebar')) { scheduleMarks(); return }
+        }
+      })
+      markObserver.observe(document.body, { childList: true, subtree: true })
+    } catch (error) { markObserver = null }
+    refreshLockIds()
+    if (!markInterval) markInterval = setInterval(() => { if (document.visibilityState !== 'hidden') refreshLockIds() }, 4000)
+    window.addEventListener('focus', refreshLockIds)
+  }
+  const stopMarkers = () => {
+    if (markObserver) { try { markObserver.disconnect() } catch (error) {} markObserver = null }
+    if (markInterval) { clearInterval(markInterval); markInterval = null }
+    if (markTimer) { clearTimeout(markTimer); markTimer = null }
+    window.removeEventListener('focus', refreshLockIds)
+  }
+
+  /**
+   * Clone a native menu item. Everything the native menu component uses to track
+   * its own rows (submenu trigger, keyboard navigation registry, ids) is removed so
+   * the clone behaves like a plain row that only our listeners control.
+   */
   const cloneFrom = (template) => {
     const clone = template.cloneNode(true)
-    // strip submenu/state attributes that belonged to the template (the first item is plain; keep safe)
-    for (const attr of ['aria-haspopup', 'aria-expanded', 'aria-controls', 'data-submenu-trigger', 'data-state', 'data-highlighted']) clone.removeAttribute(attr)
-    clone.removeAttribute('id')
-    // remove any trailing chevron/submenu arrow (last svg inside the clone when there are >=2 svgs)
-    const svgs = clone.querySelectorAll('svg')
-    if (svgs.length >= 2) {
-      const arrow = svgs[svgs.length - 1]
-      if (arrow.parentElement && arrow.parentElement !== clone) arrow.parentElement.remove()
-      else arrow.remove()
+    for (const attr of ['aria-haspopup', 'aria-expanded', 'aria-controls', 'aria-checked', 'data-state', 'data-highlighted', 'data-active', 'data-selected', 'data-context-menu-root-item', 'data-context-menu-submenu-item', 'data-context-menu-item', 'id']) {
+      clone.removeAttribute(attr)
     }
-    const spans = Array.from(clone.querySelectorAll('span')).filter((s) => textOf(s) !== '' && !s.querySelector('svg'))
-    const labelEl = spans.length > 0 ? spans[spans.length - 1] : null
+    // drop submenu chevrons (a cloned trigger keeps its own arrow span)
+    for (const arrow of clone.querySelectorAll('.context-menu-submenu-chevron')) arrow.remove()
+    clone.classList.remove('has-submenu', 'active', 'open', 'is-open', 'danger')
+    clone.removeAttribute('style')
+    const labelEl = clone.querySelector('.context-menu-label') || Array.from(clone.querySelectorAll('span')).filter((s) => textOf(s) !== '' && !s.querySelector('svg')).pop() || null
     const setLabel = (text) => {
       if (labelEl) labelEl.textContent = text
       else clone.textContent = text
     }
-    return { clone, setLabel }
+    const setIconFrom = (source) => {
+      try {
+        const box = clone.querySelector('.context-menu-icon')
+        const sourceBox = source ? source.querySelector('.context-menu-icon') : null
+        if (!box || !sourceBox || !sourceBox.firstElementChild) return
+        box.textContent = ''
+        box.appendChild(sourceBox.firstElementChild.cloneNode(true))
+      } catch (error) {}
+    }
+    return { clone, setLabel, setIconFrom }
   }
 
   const inject = (sessionId) => {
     const menus = visibleMenus()
     const menu = menus[menus.length - 1]
     if (!menu) return false
-    const items = Array.from(menu.querySelectorAll('[role="menuitem"]')).filter((el) => {
-      // top-level items only (not inside a submenu)
-      const owner = el.closest('[role="menu"]')
-      return owner === menu
-    })
+    const items = Array.from(menu.querySelectorAll('[role="menuitem"]')).filter((el) => el.closest('[role="menu"]') === menu)
     if (items.length === 0) return false
     const dangerItem = items.find((el) => textOf(el).indexOf('危险操作') >= 0 || textOf(el).indexOf('Danger') >= 0)
-    const template = items.find((el) => textOf(el).indexOf('重命名') >= 0 || textOf(el).indexOf('Rename') >= 0) || items[0]
+    const renameItem = items.find((el) => textOf(el).indexOf('重命名') >= 0 || textOf(el).indexOf('Rename') >= 0)
+    const pinItem = items.find((el) => textOf(el).indexOf('置顶') >= 0 || textOf(el).indexOf('Pin') >= 0)
+    const template = renameItem || items[0]
     if (!template) return false
 
     // ---- item 1: open the cleanup panel ----
@@ -80,25 +175,167 @@ export async function onLoad(api) {
     const clone = clean.clone
     clone.setAttribute('data-pi-sd-clean', sessionId)
     clean.setLabel(openLabel())
+    clean.setIconFrom(dangerItem || template)
     clone.style.color = '#d9483b'
-    // hover: clear the native item that was highlighted before the pointer entered our clone
-    let lastNative = null
-    const onMenuOver = (event) => {
-      const item = event.target && event.target.closest ? event.target.closest('[role="menuitem"]') : null
-      if (item && item !== clone) lastNative = item
+
+    // ---- item 2: lock / unlock the session ----
+    const lock = cloneFrom(template)
+    const lockClone = lock.clone
+    lockClone.setAttribute('data-pi-sd-lock', sessionId)
+    const LOCKED_COLOR = '#2563eb'
+    const applyLockLook = (locked) => {
+      lock.setLabel(lockLabel(locked))
+      if (locked) lockClone.style.color = LOCKED_COLOR
+      else lockClone.style.removeProperty('color')
     }
-    menu.addEventListener('mouseover', onMenuOver, true)
-    clone.addEventListener('mouseenter', () => {
-      if (lastNative && lastNative.isConnected) {
-        const rect = lastNative.getBoundingClientRect()
-        lastNative.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, cancelable: true, clientX: -1, clientY: -1, relatedTarget: clone }))
-        lastNative.dispatchEvent(new MouseEvent('mouseleave', { bubbles: false, cancelable: true, clientX: -1, clientY: -1, relatedTarget: clone, view: window }))
-        // also nudge react state by pointermove on a spot outside any item
-        menu.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: rect.left - 4, clientY: rect.top - 4 }))
+    applyLockLook(false)
+    if (pinItem) lock.setIconFrom(pinItem)
+
+    // ---- native menu state ---------------------------------------------------------
+    // The native menu keeps its open-submenu id in React state and only updates it
+    // from its own rows' onMouseEnter. Our cloned rows never fire that, so after the
+    // pointer passes over "危险操作" its submenu (and its hover look) would stay behind
+    // while the pointer sits on our rows. Two complementary measures:
+    //   1. re-send a mouseover for a plain native row so the component resets its own
+    //      open-submenu state (this really closes the submenu);
+    //   2. while one of our rows is hovered, neutralize any native highlight that is
+    //      still painted, and restore it as soon as the pointer leaves.
+    const isOurs = (el) => !!(el && typeof el.closest === 'function' && el.closest('[data-pi-sd-clean], [data-pi-sd-lock]'))
+    const MUTED_ATTRS = ['data-highlighted', 'data-active', 'data-selected', 'data-open', 'data-state']
+    const observedAttrs = ['data-highlighted', 'data-active', 'data-selected', 'data-open', 'data-state', 'aria-expanded', 'class', 'style']
+    const HIGHLIGHT_CLASS = /^(active|is-active|is-current|open|is-open|opened|hover|hovered|selected|highlighted|focus|focused)$/
+    let muted = []
+    let active = false
+    let applying = false
+    let observer = null
+
+    const muteEl = (el, isPanel) => {
+      let record = muted.find((entry) => entry.el === el)
+      if (!record) {
+        const attrs = {}
+        for (const name of MUTED_ATTRS) attrs[name] = el.getAttribute(name)
+        record = { el, attrs, style: el.getAttribute('style'), className: el.getAttribute('class') }
+        muted.push(record)
       }
-    })
+      el.removeAttribute('data-highlighted')
+      el.removeAttribute('data-active')
+      el.removeAttribute('data-selected')
+      el.removeAttribute('data-open')
+      if (el.getAttribute('data-state') === 'open') el.setAttribute('data-state', 'closed')
+      const classes = el.getAttribute('class')
+      if (classes) {
+        const tokens = classes.split(/\s+/).filter(Boolean)
+        const kept = tokens.filter((token) => !HIGHLIGHT_CLASS.test(token))
+        if (kept.length !== tokens.length) el.setAttribute('class', kept.join(' '))
+      }
+      if (isPanel) {
+        el.style.setProperty('display', 'none', 'important')
+      } else {
+        el.style.setProperty('background-color', 'transparent', 'important')
+        el.style.setProperty('background-image', 'none', 'important')
+        el.style.setProperty('box-shadow', 'none', 'important')
+      }
+    }
+
+    const enforce = () => {
+      if (!active || applying) return
+      if (!menu.isConnected) { stopMute(); return }
+      applying = true
+      if (observer) observer.disconnect()
+      try {
+        for (const el of menu.querySelectorAll('[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]')) {
+          if (isOurs(el)) continue
+          muteEl(el, false)
+        }
+        const panels = new Set(document.querySelectorAll('[role="menu"], [role="submenu"]'))
+        for (const item of document.querySelectorAll('[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]')) {
+          if (menu.contains(item) || item.closest('[role="menu"], [role="submenu"]')) continue
+          let node = item
+          while (node.parentElement && node.parentElement !== document.body && node.parentElement !== document.documentElement) {
+            const parent = node.parentElement
+            if (parent.contains(menu) || parent.contains(clone)) break
+            node = parent
+          }
+          panels.add(node)
+        }
+        for (const panel of panels) {
+          if (panel === menu || panel === document.body || panel === document.documentElement) continue
+          if (panel.contains(menu) || panel.contains(clone) || panel.contains(lockClone)) continue
+          if (isOurs(panel)) continue
+          const rect = panel.getBoundingClientRect()
+          if (!(rect.width > 0 && rect.height > 0)) continue
+          if (rect.width > window.innerWidth * 0.9 && rect.height > window.innerHeight * 0.9) continue
+          muteEl(panel, true)
+        }
+      } finally {
+        applying = false
+        observe()
+      }
+    }
+
+    const observe = () => {
+      if (observer) return
+      try {
+        observer = new MutationObserver(() => { if (active) enforce() })
+        observer.observe(document.body, { attributes: true, subtree: true, childList: true, attributeFilter: observedAttrs })
+      } catch (error) { observer = null }
+    }
+
+    const restoreNative = () => {
+      if (observer) { try { observer.disconnect() } catch (error) {} observer = null }
+      for (const record of muted) {
+        const el = record.el
+        if (!el || !el.isConnected) continue
+        for (const name of MUTED_ATTRS) {
+          const value = record.attrs[name]
+          if (value === null || value === undefined) el.removeAttribute(name)
+          else el.setAttribute(name, value)
+        }
+        if (record.style === null) el.removeAttribute('style')
+        else el.setAttribute('style', record.style)
+        if (record.className !== null && record.className !== undefined) el.setAttribute('class', record.className)
+      }
+      muted = []
+    }
+
+    const stopMute = () => {
+      active = false
+      restoreNative()
+    }
+
+    const resetNativeSubmenu = () => {
+      const openTrigger = items.find((el) => !isOurs(el) && el.getAttribute('aria-expanded') === 'true')
+      if (!openTrigger) return
+      const plain = items.find((el) => !isOurs(el) && el !== openTrigger && el.getAttribute('aria-haspopup') !== 'menu')
+      if (!plain) return
+      try {
+        plain.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, cancelable: true, view: window, relatedTarget: clone }))
+      } catch (error) {}
+    }
+
+    const startMute = () => {
+      active = true
+      resetNativeSubmenu()
+      enforce()
+      observe()
+    }
+
+    const onOursLeave = (event) => {
+      const to = event && event.relatedTarget
+      if (to && (isOurs(to) || clone.contains(to) || lockClone.contains(to))) return
+      stopMute()
+    }
+
+    const onOursMove = () => {
+      if (!active) return
+      resetNativeSubmenu()
+      enforce()
+    }
+
+    // ---- actions -------------------------------------------------------------------
     const activate = async (event) => {
       if (event) { event.preventDefault(); event.stopPropagation() }
+      stopMute()
       try { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) } catch (error) {}
       try { await api.dispatch('plugin.call', { method: 'open-panel', args: { sessionId: sessionId } }) } catch (error) {
         console.warn('[session-delete-clean] open panel failed', error)
@@ -108,18 +345,19 @@ export async function onLoad(api) {
     clone.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') activate(event) })
     clone.addEventListener('mousedown', (event) => { event.stopPropagation() })
 
-    // ---- item 2: lock / unlock the session ----
-    const lock = cloneFrom(template)
-    const lockClone = lock.clone
-    lockClone.setAttribute('data-pi-sd-lock', sessionId)
-    lock.setLabel(lockLabel(false))
     lockClone.addEventListener('click', async (event) => {
       if (event) { event.preventDefault(); event.stopPropagation() }
+      stopMute()
       try { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) } catch (error) {}
       try {
         const res = await api.dispatch('plugin.call', { method: 'toggle-lock', args: { sessionId: sessionId } })
         const data = res && res.data ? res.data : res
-        if (data && data.ok === true) showToast(lockLabel(data.locked === true))
+        if (data && data.ok === true) {
+          const locked = data.locked === true
+          applyLockLook(locked)
+          adoptLockIds(data)
+          showToast(lockLabel(locked))
+        }
       } catch (error) {
         console.warn('[session-delete-clean] toggle lock failed', error)
       }
@@ -128,14 +366,25 @@ export async function onLoad(api) {
       if (event.key === 'Enter' || event.key === ' ') lockClone.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
     })
     lockClone.addEventListener('mousedown', (event) => { event.stopPropagation() })
+
     // resolve the label asynchronously (locked sessions read "解锁会话（已锁定）")
     Promise.resolve()
       .then(() => api.dispatch('plugin.call', { method: 'lock-state', args: { sessionId: sessionId } }))
       .then((res) => {
         const data = res && res.data ? res.data : res
-        lock.setLabel(lockLabel(!!(data && data.locked === true)))
+        applyLockLook(!!(data && data.locked === true))
       })
       .catch(() => {})
+
+    for (const item of [lockClone, clone]) {
+      item.addEventListener('pointerenter', startMute)
+      item.addEventListener('mouseenter', startMute)
+      item.addEventListener('pointermove', onOursMove)
+      item.addEventListener('mousemove', onOursMove)
+      item.addEventListener('pointerleave', onOursLeave)
+      item.addEventListener('mouseleave', onOursLeave)
+    }
+    menu.addEventListener('mouseleave', () => stopMute())
 
     const anchor = dangerItem || items[items.length - 1]
     if (anchor && anchor.parentElement) {
@@ -158,7 +407,11 @@ export async function onLoad(api) {
     }, 25)
   }
   window.addEventListener('contextmenu', onContextMenu, true)
-  cleanup = () => window.removeEventListener('contextmenu', onContextMenu, true)
+  startMarkers()
+  cleanup = () => {
+    window.removeEventListener('contextmenu', onContextMenu, true)
+    stopMarkers()
+  }
 }
 
 export function onUnload() {
