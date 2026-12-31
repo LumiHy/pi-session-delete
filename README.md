@@ -24,7 +24,7 @@ Right-click a session in the sidebar to delete that conversation **and** the fil
 ## Install / 安装
 
 1. Open **插件市场 / Plugin Market** in PI-Desktop and install **删除会话并清理脚本**.
-2. Or download `io.github.lumihy.session-delete-1.0.2.piplug` from this repository's Releases and install it manually.
+2. Or download `io.github.lumihy.session-delete-1.0.3.piplug` from this repository's Releases and install it manually.
 
 The plugin needs no configuration. It declares only local permissions: `ui.panel`, `session.read.all`, `session.delete.all`, `fs.read`, `fs.delete`, `renderer.extension`. Nothing is sent over the network.
 
