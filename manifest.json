@@ -11,7 +11,7 @@
     "productivity",
     "client-system"
   ],
-  "changelog": "1.0.1：修复侧栏右键菜单悬停高亮与子菜单残留问题；「解锁会话（已锁定）」显示为蓝色；已锁定会话在侧栏会话名旁显示红色锁图标。",
+  "changelog": "1.0.1：修复侧栏右键菜单悬停高亮与子菜单残留；修复锁定/解锁后「会话操作」提示与悬停卡片残留；「解锁会话（已锁定）」显示为蓝色；已锁定会话在侧栏会话名旁显示红色锁图标。",
   "safetyNotes": "Deletes only the session you pick, and moves to the Windows Recycle Bin only the files that this session itself created inside its workspace. Delivered files are unticked by default. Locked sessions are refused inside the host, not just hidden in the UI. Nothing is sent over the network: the plugin only reads local session logs and the local workspace.",
   "i18n": {
     "en": {

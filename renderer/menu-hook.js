@@ -333,10 +333,36 @@ export async function onLoad(api) {
     }
 
     // ---- actions -------------------------------------------------------------------
+    // PI closes its sidebar menu through a window pointerdown listener that skips the
+    // focus restore (Ie(false)); Escape would hand focus back to the "…" button, which
+    // keeps the row's tooltip ("会话操作") and hover card on screen. So close with a
+    // pointerdown first, fall back to Escape, and always drop sidebar focus afterwards.
+    const blurSidebarFocus = () => {
+      const el = document.activeElement
+      if (!el || typeof el.blur !== 'function' || !el.closest) return
+      if (el.closest('.sidebar') || el.closest('.sidebar-body') || el.closest('[data-sidebar-session-row]')) el.blur()
+    }
+    const closeNativeMenu = () => {
+      let closed = false
+      try {
+        window.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, buttons: 0, isPrimary: true, pointerType: 'mouse' }))
+        closed = true
+      } catch (error) {}
+      if (!closed) {
+        try { window.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, cancelable: true, button: 0 })) } catch (error) {}
+      }
+      setTimeout(() => {
+        if (document.querySelector('.context-menu, [role="menu"]')) {
+          try { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) } catch (error) {}
+        }
+        setTimeout(blurSidebarFocus, 80)
+      }, 60)
+    }
+
     const activate = async (event) => {
       if (event) { event.preventDefault(); event.stopPropagation() }
       stopMute()
-      try { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) } catch (error) {}
+      closeNativeMenu()
       try { await api.dispatch('plugin.call', { method: 'open-panel', args: { sessionId: sessionId } }) } catch (error) {
         console.warn('[session-delete-clean] open panel failed', error)
       }
@@ -348,7 +374,7 @@ export async function onLoad(api) {
     lockClone.addEventListener('click', async (event) => {
       if (event) { event.preventDefault(); event.stopPropagation() }
       stopMute()
-      try { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) } catch (error) {}
+      closeNativeMenu()
       try {
         const res = await api.dispatch('plugin.call', { method: 'toggle-lock', args: { sessionId: sessionId } })
         const data = res && res.data ? res.data : res
