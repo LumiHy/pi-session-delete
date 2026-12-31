@@ -23,8 +23,17 @@ Right-click a session in the sidebar to delete that conversation **and** the fil
 
 ## Install / 安装
 
-1. Open **插件市场 / Plugin Market** in PI-Desktop and install **删除会话并清理脚本**.
-2. Or download `io.github.lumihy.session-delete-1.0.3.piplug` from this repository's Releases and install it manually.
+### 中文（三种方式，任选一种）
+
+1. **插件市场（推荐）** — PI 客户端左侧导航点 **插件市场** → 搜索 `删除会话并清理脚本` → 点 **安装**。（侧栏没有「插件市场」时，到 *设置 → 外观 → 侧边栏模块* 里把它打开。）
+2. **手动安装 `.piplug` 包** — 打开本仓库的 Releases 页面 <https://github.com/LumiHy/pi-session-delete/releases/latest>，在最新版本的 **Assets** 里下载 `io.github.lumihy.session-delete-1.0.4.piplug`（不要下 *Source code* 的 zip）；回到 PI 客户端，左侧导航点 **扩展** → **已安装** 标签 → 点 **安装插件包** → 选中这个 `.piplug` 文件 → 在弹出的权限窗口点 **同意并安装**。
+3. **加载本地目录（开发/改代码时用）** — 克隆或解压本仓库后，左侧导航点 **扩展** → **已安装** 标签 → 点 **加载本地插件** → 选择包含 `manifest.json` 的那个目录。
+
+### English
+
+1. **Plugin marketplace (recommended)** — open **Plugin marketplace** from the PI client's left navigation, search for *Delete session and clean its files* (`删除会话并清理脚本`) and click **Install**. If the sidebar doesn't show it, turn it on under *Settings → Appearance → Sidebar modules*.
+2. **Install the `.piplug` package manually** — open <https://github.com/LumiHy/pi-session-delete/releases/latest>, download `io.github.lumihy.session-delete-1.0.4.piplug` from the release's **Assets** (not the *Source code* zip), then in the PI client open **Extensions** → **Installed** → **Install package**, pick that file and click **Accept and install**.
+3. **Load the folder (development)** — clone this repository, then open **Extensions** → **Installed** → **Load local plugin** and pick the folder that contains `manifest.json`.
 
 The plugin needs no configuration. It declares only local permissions: `ui.panel`, `session.read.all`, `session.delete.all`, `fs.read`, `fs.delete`, `renderer.extension`. Nothing is sent over the network.
 
