@@ -56,6 +56,41 @@ function insideDirectory(cwd, abs) {
   const prefix = base.endsWith(path.sep) ? base : base + path.sep
   return target.startsWith(prefix)
 }
+/**
+ * True when any segment of `abs` below `cwd` is a symbolic link or a Windows
+ * junction. Such a path only *looks* like it lives inside the workspace.
+ */
+function hasLinkedSegment(cwd, abs) {
+  let current = abs
+  for (let hop = 0; hop < 512; hop++) {
+    if (cmp(current) === cmp(cwd)) return false
+    let stat
+    try { stat = fs.lstatSync(current) } catch { return true }
+    if (stat.isSymbolicLink()) return true
+    const parent = path.dirname(current)
+    if (parent === current) return true
+    current = parent
+  }
+  return true
+}
+/**
+ * Validate a path against the workspace and return its real location.
+ * ok:false reasons — 'outsideWorkspace': not lexically inside cwd, reachable
+ * only through a link/junction, or its real path escapes cwd; 'missing': gone
+ * or not a regular file. Callers must act on `real`, never on the raw path.
+ */
+function resolveInside(cwd, input) {
+  const abs = path.isAbsolute(input) ? path.resolve(input) : path.resolve(cwd, input)
+  if (!insideDirectory(cwd, abs)) return { ok: false, reason: 'outsideWorkspace', abs }
+  if (hasLinkedSegment(cwd, abs)) return { ok: false, reason: 'outsideWorkspace', abs }
+  let real
+  try { real = fs.realpathSync(abs) } catch { return { ok: false, reason: 'missing', abs } }
+  if (!insideDirectory(cwd, real)) return { ok: false, reason: 'outsideWorkspace', abs }
+  let stat
+  try { stat = fs.lstatSync(real) } catch { return { ok: false, reason: 'missing', abs } }
+  if (stat.isSymbolicLink() || !stat.isFile()) return { ok: false, reason: 'missing', abs }
+  return { ok: true, abs, real, stat }
+}
 function sha256File(file) {
   try { return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex') } catch { return null }
 }
@@ -186,15 +221,15 @@ function computePlan(input) {
     deliveredMap.set(key, { path: abs, rel: path.relative(cwd, abs), size, via, ...(where ? { where } : {}) })
   }
   for (const p of presented) {
-    const abs = path.isAbsolute(p) ? path.resolve(p) : path.resolve(cwd, p)
-    if (!insideDirectory(cwd, abs)) continue
-    if (fs.existsSync(abs)) addDelivered(abs, 'present')
+    const safe = resolveInside(cwd, p)
+    if (safe.ok) addDelivered(safe.real, 'present')
   }
   const embeddedHashes = new Set()
   for (const p of presented) {
-    const abs = path.isAbsolute(p) ? path.resolve(p) : path.resolve(cwd, p)
-    if (!policy.officeArchives.has(path.extname(abs).toLowerCase()) || !fs.existsSync(abs)) continue
-    for (const h of archiveMemberHashes(abs)) embeddedHashes.add(h)
+    const safe = resolveInside(cwd, p)
+    if (!safe.ok) continue
+    if (!policy.officeArchives.has(path.extname(safe.real).toLowerCase())) continue
+    for (const h of archiveMemberHashes(safe.real)) embeddedHashes.add(h)
   }
 
   const gitTracked = gitTrackedPaths(cwd)
@@ -214,17 +249,31 @@ function computePlan(input) {
     if (base.startsWith('.')) { rejected.hidden++; return }
     if (policy.protectNames.has(base.toLowerCase())) { rejected.protectedName++; return }
     if (deliveredMap.has(key)) return
-    let stat; try { stat = fs.lstatSync(abs) } catch { rejected.missing++; return }
-    if (!stat.isFile() || stat.isSymbolicLink()) { rejected.missing++; return }
+    // Everything below works on the verified real path: a link or junction between
+    // cwd and the file (or a link leaf) must never be read, listed or recycled.
+    const safe = resolveInside(cwd, abs)
+    if (!safe.ok) { rejected[safe.reason]++; return }
+    const real = safe.real
+    const realKey = cmp(real)
+    if (realKey !== key) {
+      if (seen.has(realKey)) { rejected.duplicate++; return }
+      seen.add(realKey)
+    }
+    const realRel = path.relative(cwd, real)
+    const realBase = path.basename(real)
+    if (realRel.split(path.sep).slice(0, -1).some(s => s.startsWith('.')) || realBase.startsWith('.')) { rejected.hidden++; return }
+    if (policy.protectNames.has(realBase.toLowerCase())) { rejected.protectedName++; return }
+    if (deliveredMap.has(realKey)) return
+    const stat = safe.stat
     const born = Number(stat.birthtimeMs) || 0
     if (!(born > 0) || (createdAt > 0 && born + NEW_FILE_SLACK_MS < createdAt)) { rejected.notNew++; return }
     if (embeddedHashes.size > 0 && stat.size <= 80 * 1024 * 1024) {
-      const digest = sha256File(abs)
-      if (digest && embeddedHashes.has(digest)) { addDelivered(abs, 'embedded'); return }
+      const digest = sha256File(real)
+      if (digest && embeddedHashes.has(digest)) { addDelivered(real, 'embedded'); return }
     }
     if (gitTracked === 'unavailable') { rejected.gitUnknown++; return }
-    if (gitTracked !== null && gitTracked.has(key)) { rejected.gitTracked++; return }
-    candidates.push({ path: abs, rel, size: stat.size, mtimeMs: Math.round(stat.mtimeMs), via, preselect: true })
+    if (gitTracked !== null && gitTracked.has(realKey)) { rejected.gitTracked++; return }
+    candidates.push({ path: real, rel: realRel, size: stat.size, mtimeMs: Math.round(stat.mtimeMs), via, preselect: true })
     if (candidates.length >= policy.maxCandidates) notes.push('stopped after ' + policy.maxCandidates + ' candidates')
   }
 
@@ -275,4 +324,4 @@ function computePlan(input) {
   return { sessionId, title, cwd, createdAt, candidates, delivered, notes }
 }
 
-module.exports = { computePlan, loadPolicy, DEFAULT_POLICY, NEW_FILE_SLACK_MS, sha256File, IMAGE_EXT, tokensOf }
+module.exports = { computePlan, loadPolicy, DEFAULT_POLICY, NEW_FILE_SLACK_MS, sha256File, IMAGE_EXT, tokensOf, resolveInside }

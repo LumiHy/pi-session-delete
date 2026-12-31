@@ -14,7 +14,7 @@
 const fs = require('node:fs')
 const { spawn } = require('node:child_process')
 const path = require('node:path')
-const { computePlan } = require('./plan.js')
+const { computePlan, resolveInside } = require('./plan.js')
 const { recycleFiles } = require('./recycle.js')
 
 const os = require('node:os')
@@ -103,10 +103,22 @@ async function deleteFor(sessionId, requestedFiles) {
       if (candidate && !targets.includes(candidate)) targets.push(candidate)
     }
   }
-  const recycled = recycleFiles(targets.map(c => c.path))
+  // Re-validate right before touching the disk: the path must still resolve to the
+  // same regular file inside the workspace with no symbolic link or junction on the
+  // way. Anything else is dropped instead of being sent to the Recycle Bin.
+  const safeTargets = []
+  for (const candidate of targets) {
+    const safe = plan && plan.cwd ? resolveInside(plan.cwd, candidate.path) : { ok: false, reason: 'no-plan' }
+    if (!safe.ok || path.resolve(safe.real).toLowerCase() !== path.resolve(candidate.path).toLowerCase()) {
+      log('delete: skipped unsafe path ' + String(candidate.path) + ' (' + (safe.ok ? 'resolves elsewhere' : safe.reason) + ')')
+      continue
+    }
+    safeTargets.push({ ...candidate, path: safe.real })
+  }
+  const recycled = recycleFiles(safeTargets.map(c => c.path))
   const removed = recycled.removed.map(relOf)
   const failed = recycled.failed.map(f => ({ rel: relOf(f.path), error: f.error }))
-  log('delete: files chosen=' + targets.length + ' removed=' + removed.length + ' failed=' + failed.length + ' ' + JSON.stringify(removed))
+  log('delete: files chosen=' + targets.length + ' safe=' + safeTargets.length + ' removed=' + removed.length + ' failed=' + failed.length + ' ' + JSON.stringify(removed))
   let sessionDeleted = false
   let sessionError = null
   try {

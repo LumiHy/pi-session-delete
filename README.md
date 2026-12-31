@@ -22,7 +22,7 @@ Right-click a session in the sidebar to delete that conversation **and** the fil
 ## Install / 安装
 
 1. Open **插件市场 / Plugin Market** in PI-Desktop and install **删除会话并清理脚本**.
-2. Or download `io.github.lumihy.session-delete-1.0.1.piplug` from this repository's Releases and install it manually.
+2. Or download `io.github.lumihy.session-delete-1.0.2.piplug` from this repository's Releases and install it manually.
 
 The plugin needs no configuration. It declares only local permissions: `ui.panel`, `session.read.all`, `session.delete.all`, `fs.read`, `fs.delete`, `renderer.extension`. Nothing is sent over the network.
 
@@ -38,7 +38,7 @@ Never offered as candidates, whatever the tick state:
 
 - git-tracked files (when git cannot answer, nothing is listed)
 - hidden dot paths, `protectNames` (`package.json`, lock files, `tsconfig.json`, `pyproject.toml`, `AGENTS.md`, `CLAUDE.md` …)
-- symlinks, anything outside the workspace, files older than the session start
+- symlinks, NTFS junctions — a candidate must resolve to a real file inside the workspace, its path may not contain any linked directory, and the verified real path is re-checked right before the file is recycled
 - delivered files (unticked by default)
 
 ## Config / 配置
