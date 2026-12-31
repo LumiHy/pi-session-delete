@@ -6,7 +6,9 @@ Right-click a session in the sidebar to delete that conversation **and** the fil
 
 在侧栏会话上点右键，就能删除这个会话，并顺手清掉**这次会话**在工作区里新建的脚本与临时文件，同时把它交付给你的成果保护好。
 
-![Panel](docs/dialog.png)
+![Sidebar context menu / 侧栏右键菜单](docs/menu.png)
+
+![Panel / 清理面板](docs/dialog.jpg)
 
 ## Features / 功能
 
