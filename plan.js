@@ -94,7 +94,14 @@ function resolveInside(cwd, input) {
 function sha256File(file) {
   try { return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex') } catch { return null }
 }
+// git ls-files and archive extraction are the slowest steps of a plan; both are
+// cached briefly so refreshing, previewing or locating a file stays instant.
+const GIT_CACHE_MS = 20_000
+const gitCache = new Map()
 function gitTrackedPaths(cwd) {
+  const cacheKey = cmp(realOrResolved(cwd))
+  const hit = gitCache.get(cacheKey)
+  if (hit && Date.now() - hit.at < GIT_CACHE_MS) return hit.value
   let dir = realOrResolved(cwd)
   for (;;) {
     if (fs.existsSync(path.join(dir, '.git'))) break
@@ -106,10 +113,18 @@ function gitTrackedPaths(cwd) {
     const out = execFileSync('git', ['-C', cwd, 'ls-files', '-z'], { timeout: 8000, maxBuffer: 32 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })
     const tracked = new Set()
     for (const rel of String(out).split('\0')) { if (rel !== '') tracked.add(cmp(path.resolve(cwd, rel))) }
+    if (gitCache.size > 16) gitCache.clear()
+    gitCache.set(cacheKey, { at: Date.now(), value: tracked })
     return tracked
   } catch { return 'unavailable' }
 }
+const archiveCache = new Map()
 function archiveMemberHashes(archive) {
+  let stat
+  try { stat = fs.statSync(archive) } catch { return new Set() }
+  const cacheKey = cmp(realOrResolved(archive)) + '|' + stat.mtimeMs + '|' + stat.size
+  const cached = archiveCache.get(cacheKey)
+  if (cached) return cached
   const out = new Set()
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-embed-'))
   try {
@@ -129,6 +144,8 @@ function archiveMemberHashes(archive) {
     }
     walk(tmp)
   } catch { /* unreadable archive */ } finally { try { fs.rmSync(tmp, { recursive: true, force: true }) } catch {} }
+  if (archiveCache.size > 24) archiveCache.clear()
+  archiveCache.set(cacheKey, out)
   return out
 }
 function collectStrings(value, out, depth) {

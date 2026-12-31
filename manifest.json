@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.lumihy.session-delete",
   "name": "删除会话并清理脚本",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "右键侧栏会话即可删除对话，并清理这次对话在工作区里产生的脚本与临时文件；交付文件默认保留，会话可锁定防止误删。",
   "author": "LumiHy",
   "license": "MIT",
@@ -12,7 +12,7 @@
     "productivity",
     "client-system"
   ],
-  "changelog": "1.0.4：安装说明写清三种方式的入口（插件市场、从本仓库 Releases 下载 .piplug 后「扩展 → 已安装 → 安装插件包」、扩展 → 已安装 → 加载本地插件），本仓库开始发布带 .piplug 包的 Release。1.0.3：README 截图换成 PI 客户端自己的界面截图（侧栏右键菜单 + 清理面板）。1.0.2：安全修复——工作区内的符号链接/联接目录不再能绕过工作区边界，候选与交付文件一律按校验后的真实路径记录，删除前再次校验真实路径。1.0.1：修复侧栏右键菜单悬停高亮与子菜单残留；修复锁定/解锁后「会话操作」提示与悬停卡片残留；「解锁会话（已锁定）」显示为蓝色；已锁定会话在侧栏会话名旁显示红色锁图标。",
+  "changelog": "1.0.5：删完就收工——从侧栏右键发起删除后，删除完成面板会自动关闭，不再停在已删会话上；删掉的会话立即从列表移除，宿主还会返回时也过滤掉，不会再弹「读取清理计划失败：NOT_FOUND」。面板打开和刷新更快：计划提前预热，读取结果短暂复用，git 与压缩包解包结果也做了缓存。界面重做：全选/全不选等宽不换行，卡片、分组标题、文件行、按钮和提示条统一了间距与配色。1.0.4：安装说明写清三种方式的入口（插件市场、从本仓库 Releases 下载 .piplug 后「扩展 → 已安装 → 安装插件包」、扩展 → 已安装 → 加载本地插件），本仓库开始发布带 .piplug 包的 Release。1.0.3：README 截图换成 PI 客户端自己的界面截图（侧栏右键菜单 + 清理面板）。1.0.2：安全修复——工作区内的符号链接/联接目录不再能绕过工作区边界，候选与交付文件一律按校验后的真实路径记录，删除前再次校验真实路径。1.0.1：修复侧栏右键菜单悬停高亮与子菜单残留；修复锁定/解锁后「会话操作」提示与悬停卡片残留；「解锁会话（已锁定）」显示为蓝色；已锁定会话在侧栏会话名旁显示红色锁图标。",
   "safetyNotes": "Deletes only the session you pick, and moves to the Windows Recycle Bin only the files that this session itself created inside its workspace. Delivered files are unticked by default. Locked sessions are refused inside the host, not just hidden in the UI. Nothing is sent over the network: the plugin only reads local session logs and the local workspace.",
   "i18n": {
     "en": {

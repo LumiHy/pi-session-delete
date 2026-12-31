@@ -3,7 +3,7 @@
   'use strict'
   var bridge = window.pluginBridge
   var IMAGE_EXT = { '.png': 1, '.jpg': 1, '.jpeg': 1, '.gif': 1, '.webp': 1, '.bmp': 1, '.svg': 1 }
-  var state = { lang: 'zh-CN', sessions: [], sessionId: null, plan: null, checked: new Set(), checkedDelivered: new Set(), previews: new Map(), busy: false, banner: null }
+  var state = { lang: 'zh-CN', sessions: [], sessionId: null, plan: null, checked: new Set(), checkedDelivered: new Set(), previews: new Map(), busy: false, banner: null, gone: new Set() }
   // Every visible string lives here, in both locales.
   var TEXT = {
     en: {
@@ -13,7 +13,7 @@
       noSessions: 'No sessions available',
       loading: 'Loading…',
       planEmpty: 'No files were created by this session inside its workspace.',
-      planFound: 'Delivered files are listed at the top (unticked by default; tick the header box to select all — ticked ones get deleted too). Below: {n} file(s) in {m} format group(s) produced or touched by this session, all ticked by default:',
+      planFound: '{n} file(s) in {m} format group(s) from this session, all ticked:',
       live: 'This session is still running: the host may refuse the deletion; stop its work first.',
       lockedNote: 'This session is locked (deletion blocked). Unlock it before deleting.',
       lockOn: 'Lock session (block deletion)',
@@ -29,7 +29,7 @@
       preview: 'Preview',
       previewFail: 'Preview failed',
       locate: 'Locate',
-      deliveredHead: 'Delivered files (unticked by default; tick this box to select all — ticked files get deleted too)',
+      deliveredHead: 'Delivered files (unticked by default; tick here to select all)',
       deliveredPresent: 'delivered file',
       deliveredEmbedded: 'embedded in deliverable',
       deliveredMentioned: 'mentioned in reply',
@@ -44,6 +44,7 @@
       filesFailed: ' {n} file(s) failed to move to the Recycle Bin:',
       sessionFailed: 'Session deletion failed: {msg}{files}',
       planFailed: 'Could not read the cleanup plan: {msg}',
+      sessionGone: 'That session has been deleted and was removed from the list.',
       listFailed: 'Could not list the sessions: {msg}',
       lockFailed: 'Locking failed: {msg}',
       unknown: 'unknown error',
@@ -55,7 +56,7 @@
       noSessions: '没有可用的会话',
       loading: '正在读取…',
       planEmpty: '没有发现该会话在工作区里新建的文件。',
-      planFound: '交付文件列在最上方（默认不勾、勾表头框可全选，勾上即一起删）；下方是本次会话产出或涉及 {n} 个文件（{m} 类格式），按扩展名分组勾选，默认全选：',
+      planFound: '本次会话产出或涉及 {n} 个文件（{m} 类格式），默认全选：',
       live: '该会话当前仍在运行：宿主可能会拒绝删除，请先停止它的任务。',
       lockedNote: '该会话已锁定（禁止删除），先解锁才能删除。',
       lockOn: '锁定会话（禁止删除）',
@@ -71,7 +72,7 @@
       preview: '预览',
       previewFail: '预览失败',
       locate: '定位',
-      deliveredHead: '交付文件（默认不勾选；点这个框=全选，勾上就会一起删）',
+      deliveredHead: '交付文件（默认不勾；点这个框 = 全选）',
       deliveredPresent: '交付文件',
       deliveredEmbedded: '嵌在交付文档里',
       deliveredMentioned: '对话回复提及',
@@ -86,6 +87,7 @@
       filesFailed: ' {n} 个文件移入回收站失败：',
       sessionFailed: '会话删除失败：{msg}{files}',
       planFailed: '读取清理计划失败：{msg}',
+      sessionGone: '该会话已删除，已从列表移除。',
       listFailed: '读取会话列表失败：{msg}',
       lockFailed: '锁定失败：{msg}',
       unknown: '未知错误',
@@ -132,14 +134,14 @@
   function locateButton(sessionId, filePath) {
     var b = document.createElement('button')
     b.type = 'button'
-    b.style.padding = '2px 8px'; b.style.fontSize = '12px'
+    b.className = 'mini'
     b.textContent = t('locate')
     b.addEventListener('click', function () { invoke('sdc.reveal', { sessionId: sessionId, path: filePath }).catch(function () {}) })
     return b
   }
   function previewButton(key, filePath) {
     var pv = document.createElement('button')
-    pv.type = 'button'; pv.textContent = t('preview'); pv.style.padding = '2px 8px'; pv.style.fontSize = '12px'
+    pv.type = 'button'; pv.className = 'mini'; pv.textContent = t('preview')
     pv.addEventListener('click', function () {
       if (state.previews.has(key)) { state.previews.delete(key); renderPlan(); return }
       pv.textContent = '…'
@@ -153,7 +155,7 @@
   function previewImage(url) {
     var img = document.createElement('img')
     img.src = url
-    img.style.maxWidth = '120px'; img.style.maxHeight = '90px'; img.style.borderRadius = '6px'; img.style.border = '1px solid var(--border)'
+    img.className = 'thumb'
     return img
   }
 
@@ -190,8 +192,7 @@
   function renderDelivered(filesEl, delivered) {
     if (!delivered.length) return
     var dhead = document.createElement('li')
-    dhead.style.background = 'color-mix(in oklab, currentColor 8%, transparent)'
-    dhead.style.fontWeight = '600'
+    dhead.className = 'group'
     var dall = document.createElement('input'); dall.type = 'checkbox'
     var on = delivered.filter(function (d) { return state.checkedDelivered.has(d.path) }).length
     dall.checked = on === delivered.length
@@ -204,14 +205,14 @@
     dhead.appendChild(dall); dhead.appendChild(dl)
     filesEl.appendChild(dhead)
     delivered.forEach(function (d) {
-      var li = document.createElement('li'); li.style.paddingLeft = '26px'
+      var li = document.createElement('li'); li.className = 'file sub'
       var dbox = document.createElement('input'); dbox.type = 'checkbox'; dbox.checked = state.checkedDelivered.has(d.path)
       dbox.addEventListener('change', function () { if (dbox.checked) state.checkedDelivered.add(d.path); else state.checkedDelivered.delete(d.path); renderPlan() })
       li.appendChild(dbox)
       var pathEl = document.createElement('span'); pathEl.className = 'path'; pathEl.textContent = d.rel
       var sizeEl = document.createElement('span'); sizeEl.className = 'size'; sizeEl.textContent = fmtSize(d.size)
       li.appendChild(pathEl); li.appendChild(sizeEl)
-      var tag = document.createElement('span'); tag.className = 'size'; tag.style.color = 'var(--danger)'
+      var tag = document.createElement('span'); tag.className = 'tag'
       tag.textContent = '[' + deliveredWhy(d) + deliveredWhere(d) + ']'
       li.appendChild(tag)
       li.appendChild(locateButton(state.sessionId, d.path))
@@ -227,7 +228,7 @@
   }
 
   function renderGroup(filesEl, ext, items) {
-    var head = document.createElement('li'); head.style.background = 'color-mix(in oklab, currentColor 5%, transparent)'; head.style.fontWeight = '600'
+    var head = document.createElement('li'); head.className = 'group'
     var gbox = document.createElement('input'); gbox.type = 'checkbox'
     var total = items.reduce(function (s, c) { return s + (Number(c.size) || 0) }, 0)
     var on = items.filter(function (c) { return state.checked.has(c.path) }).length
@@ -236,7 +237,7 @@
     var gl = document.createElement('span'); gl.className = 'path'; gl.textContent = ext + '  × ' + items.length + '  ·  ' + fmtSize(total)
     head.appendChild(gbox); head.appendChild(gl); filesEl.appendChild(head)
     items.forEach(function (c) {
-      var li = document.createElement('li'); li.style.paddingLeft = '26px'
+      var li = document.createElement('li'); li.className = 'file sub'
       var box = document.createElement('input'); box.type = 'checkbox'; box.checked = state.checked.has(c.path)
       box.addEventListener('change', function () { if (box.checked) state.checked.add(c.path); else state.checked.delete(c.path); renderPlan() })
       var pathEl = document.createElement('span'); pathEl.className = 'path'; pathEl.textContent = c.rel
@@ -244,7 +245,7 @@
       li.appendChild(box); li.appendChild(pathEl); li.appendChild(sizeEl)
       li.appendChild(locateButton(state.sessionId, c.path))
       if (c.mentioned) {
-        var tag = document.createElement('span'); tag.className = 'size'; tag.style.color = 'var(--danger)'; tag.textContent = t('mentionedTag')
+        var tag = document.createElement('span'); tag.className = 'tag'; tag.textContent = t('mentionedTag')
         li.appendChild(tag)
       }
       if (isImage(String(c.rel).split(/[\\/]/).pop())) {
@@ -309,11 +310,27 @@
         state.banner = { kind: 'error', text: tf('listFailed', { msg: String(res && res.error || t('unknown')) }) }
         renderSessions(); renderBanner(); return
       }
-      state.sessions = Array.isArray(res.sessions) ? res.sessions : []
-      if (res.preselectSessionId && state.sessions.some(function (s) { return s.sessionId === res.preselectSessionId })) state.sessionId = res.preselectSessionId
-      if (!state.sessionId || !state.sessions.some(function (s) { return s.sessionId === state.sessionId })) state.sessionId = res.activeSessionId || (state.sessions[0] && state.sessions[0].sessionId) || null
+      // A session we deleted (or that the host reported as gone) never comes back.
+      state.sessions = (Array.isArray(res.sessions) ? res.sessions : []).filter(function (s) { return !state.gone.has(s.sessionId) })
+      if (res.preselectSessionId && !state.gone.has(res.preselectSessionId) && state.sessions.some(function (s) { return s.sessionId === res.preselectSessionId })) state.sessionId = res.preselectSessionId
+      if (!state.sessionId || !state.sessions.some(function (s) { return s.sessionId === state.sessionId })) {
+        var activeAlive = res.activeSessionId && state.sessions.some(function (s) { return s.sessionId === res.activeSessionId }) ? res.activeSessionId : null
+        state.sessionId = activeAlive || (state.sessions[0] && state.sessions[0].sessionId) || null
+      }
       renderSessions()
     })
+  }
+  function isMissingSessionError(message) {
+    var text = String(message || '')
+    return /NOT_FOUND/i.test(text) || /session not found/i.test(text)
+  }
+  // Forget a session the host no longer has: drop it from the list and the selection.
+  function dropGoneSession(sessionId) {
+    if (!sessionId) return
+    state.gone.add(sessionId)
+    state.sessions = state.sessions.filter(function (s) { return s.sessionId !== sessionId })
+    if (state.sessionId === sessionId) state.sessionId = null
+    renderSessions()
   }
   function loadPlan() {
     state.plan = null; state.checked = new Set(); state.checkedDelivered = new Set(); state.previews = new Map(); renderPlan()
@@ -321,8 +338,16 @@
     $('planSummary').textContent = t('loading')
     return invoke('sdc.plan', { sessionId: state.sessionId }).then(function (res) {
       if (!res || res.ok !== true) {
+        var msg = String(res && res.error || t('unknown'))
+        if (state.sessionId && isMissingSessionError(msg)) {
+          dropGoneSession(state.sessionId)
+          state.plan = null
+          state.banner = { kind: 'ok', text: t('sessionGone') }
+          renderPlan(); renderBanner()
+          return refreshSessions().then(loadPlan)
+        }
         state.plan = null
-        state.banner = { kind: 'error', text: tf('planFailed', { msg: String(res && res.error || t('unknown')) }) }
+        state.banner = { kind: 'error', text: tf('planFailed', { msg: msg }) }
         $('planSummary').textContent = ''
         renderBanner(); return
       }
@@ -330,6 +355,14 @@
       state.checked = new Set((res.candidates || []).filter(function (c) { return c.preselect !== false }).map(function (c) { return c.path }))
       renderSessions(); renderPlan()
     })
+  }
+  // Show the result for a moment, then let the host close the panel window.
+  function closePanel() {
+    state.busy = true
+    renderButtons()
+    setTimeout(function () {
+      invoke('sdc.close').then(function () { try { window.close() } catch (error) {} })
+    }, 550)
   }
   function doDelete(files) {
     if (state.busy || !state.sessionId) return
@@ -341,6 +374,8 @@
       var failed = res && Array.isArray(res.failed) ? res.failed : []
       var detail = removed.length > 0 ? tf('filesRecycled', { n: removed.length }) : ''
       if (res && res.sessionDeleted) {
+        dropGoneSession(sessionId)
+        state.plan = null
         state.banner = { kind: 'ok', text: tf('deletedOk', { files: detail }) }
       } else if (res && res.sessionError === 'session-locked') {
         state.banner = { kind: 'error', text: t('lockedRefused') }
@@ -351,7 +386,10 @@
         state.banner.details = failed.map(function (f) { return f.rel + ' — ' + f.error })
         state.banner.text += ' ' + tf('filesFailed', { n: failed.length }).trim()
       }
-      renderBanner(); return refreshSessions().then(loadPlan)
+      renderBanner()
+      // One-shot flow: the panel was opened to delete this session, so close it when done.
+      if (res && res.sessionDeleted && failed.length === 0) { closePanel(); return }
+      return refreshSessions().then(loadPlan)
     })
   }
   function toggleLock() {
@@ -380,6 +418,11 @@
     $('withFiles').addEventListener('click', function () { var files = []; state.checked.forEach(function (p) { files.push(p) }); state.checkedDelivered.forEach(function (p) { files.push(p) }); doDelete(files) })
     $('selectAll').addEventListener('click', function () { (state.plan && state.plan.candidates || []).forEach(function (c) { state.checked.add(c.path) }); renderPlan() })
     $('selectNone').addEventListener('click', function () { state.checked = new Set(); state.checkedDelivered = new Set(); renderPlan() })
+    // Coming back to the panel: pick up sessions deleted in the sidebar meanwhile.
+    window.addEventListener('focus', function () {
+      var before = state.sessionId
+      refreshSessions().then(function () { if (state.sessionId !== before) return loadPlan() })
+    })
   }
   function init() {
     applyAppearance(null)

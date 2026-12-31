@@ -59,6 +59,37 @@ function setLock(sessionId, locked, title) {
   return map
 }
 
+// Sessions deleted through this plugin. The host list can keep reporting a session
+// for a while after it was deleted, so those ids stay hidden until the host list
+// finally drops them (or the tombstone ages out).
+const GONE_FILE = path.join(DATA_DIR, 'gone.json')
+const GONE_TTL_MS = 7 * 24 * 60 * 60 * 1000
+function readGone() {
+  try {
+    if (!fs.existsSync(GONE_FILE)) return {}
+    const parsed = JSON.parse(fs.readFileSync(GONE_FILE, 'utf8'))
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
+  } catch (error) {
+    log('readGone failed ' + String(error && error.message || error))
+    return {}
+  }
+}
+function writeGone(map) {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true })
+    fs.writeFileSync(GONE_FILE, JSON.stringify(map, null, 2) + '\n', 'utf8')
+  } catch (error) {
+    log('writeGone failed ' + String(error && error.message || error))
+  }
+}
+function markGone(sessionId) {
+  if (!sessionId) return
+  const map = readGone()
+  map[sessionId] = new Date().toISOString()
+  writeGone(map)
+  log('gone marked session=' + sessionId + ' total=' + Object.keys(map).length)
+}
+
 async function collectMessages(sessionId) {
   const items = []
   let cursor
@@ -73,7 +104,21 @@ async function collectMessages(sessionId) {
   return items
 }
 
-async function planFor(sessionId) {
+// The plan is computed as soon as a session is picked (or the panel starts opening)
+// and handed out from this short cache, so the panel does not wait on the workspace
+// scan every time it refreshes, previews or locates a file.
+const PLAN_WARM_MS = 45000
+const planWarm = new Map()
+const planInFlight = new Map()
+function rememberPlan(sessionId, plan) {
+  planWarm.set(sessionId, { at: Date.now(), plan })
+  while (planWarm.size > 12) planWarm.delete(planWarm.keys().next().value)
+}
+function decoratePlan(sessionId, plan) {
+  return { ...plan, locked: isLocked(sessionId) }
+}
+async function computePlanFor(sessionId) {
+  const started = Date.now()
   const meta = await pi.session.get({ sessionId })
   const messages = await collectMessages(sessionId)
   const plan = computePlan({ meta, messages, sessionId })
@@ -82,8 +127,43 @@ async function planFor(sessionId) {
     const active = await pi.session.getActive()
     live = !!active && active.sessionId === sessionId && !!active.activeTurn
   } catch (error) { /* liveness is a UI hint only */ }
-  log('plan session=' + sessionId + ' cwd=' + plan.cwd + ' candidates=' + plan.candidates.length + ' notes=' + JSON.stringify(plan.notes))
-  return { ok: true, sessionId, title: plan.title, cwd: plan.cwd, createdAt: plan.createdAt, live, locked: isLocked(sessionId), candidates: plan.candidates, delivered: plan.delivered || [], notes: plan.notes }
+  const result = { ok: true, sessionId, title: plan.title, cwd: plan.cwd, createdAt: plan.createdAt, live, locked: false, candidates: plan.candidates, delivered: plan.delivered || [], notes: plan.notes }
+  rememberPlan(sessionId, result)
+  log('plan session=' + sessionId + ' cwd=' + plan.cwd + ' candidates=' + plan.candidates.length + ' ms=' + (Date.now() - started) + ' notes=' + JSON.stringify(plan.notes))
+  return result
+}
+async function planFor(sessionId, options) {
+  const started = Date.now()
+  const allowWarm = !!(options && options.allowWarm)
+  if (allowWarm) {
+    const warm = planWarm.get(sessionId)
+    if (warm && Date.now() - warm.at < PLAN_WARM_MS) {
+      log('plan session=' + sessionId + ' warm ms=' + (Date.now() - started))
+      return decoratePlan(sessionId, warm.plan)
+    }
+    const pending = planInFlight.get(sessionId)
+    if (pending) {
+      const shared = await pending
+      log('plan session=' + sessionId + ' shared ms=' + (Date.now() - started))
+      return decoratePlan(sessionId, shared)
+    }
+  }
+  const promise = computePlanFor(sessionId)
+  planInFlight.set(sessionId, promise)
+  try { return decoratePlan(sessionId, await promise) } finally { planInFlight.delete(sessionId) }
+}
+// Start the plan before the panel finishes opening, so it shows up already filled in.
+function warmPlan(sessionId) {
+  if (!sessionId || planInFlight.has(sessionId)) return
+  planFor(sessionId, { allowWarm: false }).catch(error => log('warm failed ' + String(error && error.message || error)))
+}
+function warmActivePlan() {
+  ;(async () => {
+    try {
+      const active = await pi.session.getActive()
+      if (active && active.sessionId) warmPlan(active.sessionId)
+    } catch (error) {}
+  })()
 }
 
 async function deleteFor(sessionId, requestedFiles) {
@@ -92,7 +172,7 @@ async function deleteFor(sessionId, requestedFiles) {
     return { ok: false, sessionId, sessionDeleted: false, sessionError: 'session-locked', locked: true, removed: [], failed: [] }
   }
   let plan = null
-  try { plan = await planFor(sessionId) } catch (error) { log('delete: plan failed ' + String(error && error.stack || error)) }
+  try { plan = await planFor(sessionId, { allowWarm: true }) } catch (error) { log('delete: plan failed ' + String(error && error.stack || error)) }
   const allowed = new Map((plan ? [...plan.candidates, ...(plan.delivered || [])] : []).map(c => [c.path.toLowerCase(), c]))
   const relOf = p => { const hit = (plan ? [...plan.candidates, ...(plan.delivered || [])] : []).find(c => c.path === p); return hit ? hit.rel : path.basename(p) }
   const targets = []
@@ -129,16 +209,30 @@ async function deleteFor(sessionId, requestedFiles) {
     sessionError = String(error && error.message || error)
   }
   log('delete: session=' + sessionId + ' deleted=' + sessionDeleted + (sessionError ? ' error=' + sessionError : ''))
+  if (sessionDeleted) { markGone(sessionId); planWarm.delete(sessionId) }
   return { ok: sessionDeleted, sessionId, sessionDeleted, sessionError, removed, failed }
 }
 
 let pendingSessionId = null
 async function listSessions() {
+  const started = Date.now()
   const listed = await pi.session.list({})
   const items = listed && Array.isArray(listed.items) ? listed.items : []
+  const gone = readGone()
+  const now = Date.now()
+  let pruned = false
+  for (const [id, at] of Object.entries(gone)) {
+    const stamp = Date.parse(at || '')
+    const stillListed = items.some(s => s && s.sessionId === id)
+    if (!stillListed || !Number.isFinite(stamp) || now - stamp > GONE_TTL_MS) { delete gone[id]; pruned = true }
+  }
+  if (pruned) writeGone(gone)
+  const alive = items.filter(s => s && s.sessionId && !Object.prototype.hasOwnProperty.call(gone, s.sessionId))
+  if (alive.length !== items.length) log('list: host listed=' + items.length + ' after tombstones=' + alive.length)
   let activeSessionId = null
   try { const active = await pi.session.getActive(); activeSessionId = active && active.sessionId || null } catch (error) {}
-  const sessions = items.map(s => ({
+  if (activeSessionId && !alive.some(s => s.sessionId === activeSessionId)) activeSessionId = null
+  const sessions = alive.map(s => ({
     sessionId: s.sessionId,
     title: s.title || '(untitled)',
     createdAt: s.createdAt || null,
@@ -149,6 +243,7 @@ async function listSessions() {
   }))
   const preselect = pendingSessionId
   pendingSessionId = null
+  log('list sessions=' + sessions.length + ' ms=' + (Date.now() - started))
   return { ok: true, sessions, activeSessionId, preselectSessionId: preselect }
 }
 
@@ -160,13 +255,13 @@ async function onPanelInvoke(channel, payload) {
       case 'sdc.plan': {
         const sessionId = payload && typeof payload.sessionId === 'string' ? payload.sessionId : ''
         if (!sessionId) return { ok: false, error: 'missing sessionId' }
-        return await planFor(sessionId)
+        return await planFor(sessionId, { allowWarm: true })
       }
       case 'sdc.preview': {
         const sid = payload && typeof payload.sessionId === 'string' ? payload.sessionId : ''
         const wanted = payload && typeof payload.path === 'string' ? path.resolve(payload.path).toLowerCase() : ''
         if (!sid || !wanted) return { ok: false, error: 'missing sessionId or path' }
-        const plan = await planFor(sid)
+        const plan = await planFor(sid, { allowWarm: true })
         const hit = plan.candidates.find(c => c.path.toLowerCase() === wanted) || (plan.delivered || []).find(c => c.path.toLowerCase() === wanted)
         if (!hit) return { ok: false, error: 'not in plan' }
         const ext = path.extname(hit.path).toLowerCase()
@@ -181,7 +276,7 @@ async function onPanelInvoke(channel, payload) {
         const sid = payload && typeof payload.sessionId === 'string' ? payload.sessionId : ''
         const wanted = payload && typeof payload.path === 'string' ? path.resolve(payload.path).toLowerCase() : ''
         if (!sid || !wanted) return { ok: false, error: 'missing sessionId or path' }
-        const plan = await planFor(sid)
+        const plan = await planFor(sid, { allowWarm: true })
         const hit = plan.candidates.find(c => c.path.toLowerCase() === wanted) || (plan.delivered || []).find(c => c.path.toLowerCase() === wanted)
         if (!hit) return { ok: false, error: 'not in plan' }
         if (!fs.existsSync(hit.path)) return { ok: false, error: 'missing' }
@@ -205,6 +300,14 @@ async function onPanelInvoke(channel, payload) {
         const sessionId = payload && typeof payload.sessionId === 'string' ? payload.sessionId : ''
         if (!sessionId) return { ok: false, error: 'missing sessionId' }
         return await deleteFor(sessionId, payload && payload.files)
+      }
+      case 'sdc.close': {
+        // The panel closes itself once the delete is done, so the flow is
+        // right-click a session -> tick files -> delete -> panel gone.
+        setTimeout(() => {
+          try { Promise.resolve(pi.ui.closePanel()).catch(error => log('closePanel failed ' + String(error && error.message || error))) } catch (error) {}
+        }, 0)
+        return { ok: true }
       }
       default:
         return { ok: false, error: 'unknown channel: ' + String(channel) }
@@ -249,7 +352,7 @@ async function onLoad() {
       title: '删除会话并清理脚本 · Delete session and clean its files',
       keywords: ['delete', 'session', 'cleanup', '脚本', '删除', '会话', '清理'],
       category: '会话 Session',
-      run: async () => { await pi.ui.openPanel({ title: panelTitle() }) },
+      run: async () => { warmActivePlan(); await pi.ui.openPanel({ title: panelTitle() }) },
     })
   } catch (error) { log('command register failed ' + String(error && error.message || error)) }
   if (fs.existsSync(path.join(__dirname, 'selftest.flag'))) await selfTest()
@@ -263,6 +366,8 @@ async function onUnload() {
 async function onRendererCall(method, args) {
   if (method === 'open-panel') {
     pendingSessionId = args && typeof args.sessionId === 'string' && args.sessionId ? args.sessionId : null
+    warmPlan(pendingSessionId)
+    if (!pendingSessionId) warmActivePlan()
     await pi.ui.openPanel({ title: panelTitle() })
     return { ok: true, sessionId: pendingSessionId }
   }

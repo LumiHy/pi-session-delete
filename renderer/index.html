@@ -8,88 +8,259 @@
     <style>
       :root {
         color-scheme: dark;
-        --bg: #181818;
-        --surface: #212121;
-        --fg: #ffffff;
-        --muted: color-mix(in oklab, #ffffff 55%, transparent);
-        --border: color-mix(in oklab, #ffffff 12%, transparent);
-        --accent: #ffffff;
+        --bg: #17181b;
+        --surface: #1f2126;
+        --surface-2: #272a30;
+        --fg: #f4f5f7;
+        --muted: #98a0ac;
+        --border: rgba(255, 255, 255, 0.10);
+        --border-strong: rgba(255, 255, 255, 0.20);
+        --accent: #f4f5f7;
+        --accent-fg: #17181b;
         --danger: #e5534b;
+        --ok: #34a853;
+        --warn: #d29922;
+        --shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+        --thumb-border: rgba(255, 255, 255, 0.14);
       }
       :root[data-base="light"] {
         color-scheme: light;
-        --bg: #ffffff;
-        --surface: #f9f9f9;
-        --fg: #1a1c1f;
-        --muted: #5d5d5d;
-        --border: color-mix(in oklab, #1a1c1f 12%, transparent);
-        --accent: #1a1c1f;
-        --danger: #d9483b;
+        --bg: #f5f6f8;
+        --surface: #ffffff;
+        --surface-2: #f0f1f4;
+        --fg: #16181c;
+        --muted: #6b7280;
+        --border: rgba(16, 24, 40, 0.10);
+        --border-strong: rgba(16, 24, 40, 0.20);
+        --accent: #16181c;
+        --accent-fg: #ffffff;
+        --danger: #dc4c3e;
+        --ok: #1f883d;
+        --warn: #b07d1a;
+        --shadow: 0 1px 2px rgba(16, 24, 40, 0.06);
+        --thumb-border: rgba(16, 24, 40, 0.12);
       }
       * { box-sizing: border-box; }
+      html, body { height: 100%; }
       body {
         margin: 0;
-        min-height: 100vh;
-        padding: var(--pi-plugin-titlebar-height, 0px) 16px 16px;
+        padding: var(--pi-plugin-titlebar-height, 0px) 14px 12px;
+        display: flex;
+        flex-direction: column;
         overflow: auto;
-        font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        font: 13px/1.55 "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
         background: var(--bg);
         color: var(--fg);
       }
-      main { display: flex; flex-direction: column; gap: 12px; max-width: 880px; margin: 0 auto; }
-      h1 { margin: 0; font-size: 17px; font-weight: 600; }
-      .card { border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; background: var(--surface); }
-      .muted { color: var(--muted); }
+      main {
+        flex: 1 1 auto;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        width: 100%;
+        max-width: 860px;
+        min-height: 0;
+        margin: 0 auto;
+      }
+
+      .top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+      h1 { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: 0.1px; }
       .hint { color: var(--muted); font-size: 12px; }
+      #pickHint { margin-top: 2px; }
+
+      .card {
+        flex: 0 0 auto;
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 12px 14px;
+        background: var(--surface);
+        box-shadow: var(--shadow);
+      }
+      #planCard {
+        flex: 1 1 auto;
+        min-height: 150px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
       select {
-        width: 100%; margin-top: 8px; padding: 7px 10px; border-radius: 8px;
-        border: 1px solid var(--border); background: var(--bg); color: var(--fg); font: inherit;
+        -webkit-appearance: none;
+        appearance: none;
+        width: 100%;
+        height: 38px;
+        padding: 0 34px 0 12px;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background-color: var(--bg);
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%238b93a0' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+        background-repeat: no-repeat;
+        background-position: right 11px center;
+        background-size: 12px;
+        color: var(--fg);
+        font: inherit;
+        cursor: pointer;
       }
+      select:hover { border-color: var(--border-strong); }
+      select:focus-visible { outline: none; border-color: var(--border-strong); }
+      option { background: var(--surface); color: var(--fg); }
+      #meta { margin-top: 8px; }
+
       button {
-        border: 1px solid var(--border); border-radius: 8px; padding: 8px 14px;
-        background: var(--bg); color: var(--fg); cursor: pointer; font: inherit;
+        font: inherit;
+        white-space: nowrap;
+        color: var(--fg);
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 8px 14px;
+        cursor: pointer;
+        transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease, opacity 0.12s ease;
       }
-      button.primary { background: var(--accent); color: var(--bg); border-color: var(--accent); }
-      button.danger { background: var(--danger); color: #fff; border-color: var(--danger); }
-      button:disabled { opacity: 0.5; cursor: default; }
-      button:hover:not(:disabled) { opacity: 0.85; }
-      .row { display: flex; gap: 8px; align-items: center; }
-      .spread { justify-content: space-between; }
-      .files { list-style: none; margin: 10px 0 0; padding: 0; max-height: 42vh; overflow: auto; border: 1px solid var(--border); border-radius: 10px; }
-      .files li { display: flex; gap: 10px; align-items: flex-start; padding: 6px 10px; border-bottom: 1px solid var(--border); }
+      button:hover:not(:disabled) { background: var(--surface-2); border-color: var(--border-strong); }
+      button:disabled { opacity: 0.42; cursor: default; }
+      button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); font-weight: 600; }
+      button.primary:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); opacity: 0.88; }
+      button.danger-ghost {
+        color: var(--danger);
+        background: transparent;
+        border-color: color-mix(in oklab, var(--danger) 40%, transparent);
+      }
+      button.danger-ghost:hover:not(:disabled) {
+        background: color-mix(in oklab, var(--danger) 12%, transparent);
+        border-color: var(--danger);
+      }
+      button.ghost { background: transparent; }
+      button.chip {
+        flex: 0 0 auto;
+        min-width: 64px;
+        padding: 4px 10px;
+        border-radius: 8px;
+        font-size: 12px;
+        color: var(--muted);
+        background: transparent;
+      }
+      button.chip:hover:not(:disabled) { color: var(--fg); }
+      button.mini {
+        flex: 0 0 auto;
+        padding: 2px 8px;
+        border-radius: 7px;
+        border-color: transparent;
+        background: transparent;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      button.mini:hover:not(:disabled) { color: var(--fg); border-color: var(--border); background: var(--surface-2); }
+
+      .plan-head { display: flex; align-items: center; gap: 10px; min-height: 30px; }
+      .summary { flex: 1 1 auto; min-width: 0; color: var(--muted); font-size: 12px; }
+      .plan-actions { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+
+      .files {
+        flex: 1 1 auto;
+        min-height: 96px;
+        max-height: 52vh;
+        overflow: auto;
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: var(--bg);
+      }
+      .files li { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-bottom: 1px solid var(--border); }
       .files li:last-child { border-bottom: 0; }
-      .files .path { flex: 1; font-family: Consolas, Menlo, monospace; font-size: 12px; word-break: break-all; }
-      .files .size { color: var(--muted); font-size: 12px; white-space: nowrap; }
-      .banner { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; white-space: pre-wrap; word-break: break-word; }
-      .banner.ok { border-color: color-mix(in oklab, #2da44e 55%, transparent); }
-      .banner.error { border-color: var(--danger); }
+      .files li.group {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        background: var(--surface-2);
+        font-size: 12px;
+        font-weight: 600;
+      }
+      .files li.group .path { font-family: inherit; }
+      .files li.sub { padding-left: 24px; }
+      .files li.file:hover { background: color-mix(in oklab, var(--fg) 4%, transparent); }
+      .files .path {
+        flex: 1 1 auto;
+        min-width: 0;
+        font-family: "Cascadia Code", Consolas, Menlo, monospace;
+        font-size: 12px;
+        overflow-wrap: anywhere;
+      }
+      .files .size {
+        flex: 0 0 auto;
+        color: var(--muted);
+        font-size: 12px;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+      }
+      .files .tag { flex: 0 0 auto; color: var(--danger); font-size: 11px; white-space: nowrap; }
+      input[type="checkbox"] {
+        flex: none;
+        width: 15px;
+        height: 15px;
+        margin: 0;
+        accent-color: var(--accent);
+        cursor: pointer;
+      }
+      .thumb { flex: 0 0 auto; max-width: 110px; max-height: 84px; border-radius: 8px; border: 1px solid var(--thumb-border); }
+
+      .note { border-radius: 9px; padding: 7px 10px; font-size: 12px; }
+      .note.warn { background: color-mix(in oklab, var(--warn) 16%, transparent); }
+      .note.danger { background: color-mix(in oklab, var(--danger) 14%, transparent); }
+      #notes { min-height: 0; }
+      #notes:empty { display: none; }
+
+      .banner {
+        flex: 0 0 auto;
+        border: 1px solid var(--border);
+        border-left: 3px solid var(--border);
+        border-radius: 10px;
+        padding: 9px 12px;
+        font-size: 12.5px;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+      .banner.ok { border-left-color: var(--ok); background: color-mix(in oklab, var(--ok) 12%, transparent); }
+      .banner.error { border-left-color: var(--danger); background: color-mix(in oklab, var(--danger) 10%, transparent); }
       .banner ul { margin: 6px 0 0; padding-left: 18px; }
+
+      .actions { flex: 0 0 auto; display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: auto; }
     </style>
   </head>
   <body>
     <main>
-      <div class="row spread">
-        <h1 id="title"></h1>
-        <button id="refresh" type="button"></button>
+      <div class="top">
+        <div>
+          <h1 id="title"></h1>
+          <div class="hint" id="pickHint"></div>
+        </div>
+        <button id="refresh" class="ghost" type="button"></button>
       </div>
       <div class="card">
-        <div class="hint" id="pickHint"></div>
         <select id="session"></select>
-        <div class="hint" id="meta" style="margin-top: 8px"></div>
+        <div class="hint" id="meta"></div>
       </div>
       <div class="card" id="planCard">
-        <div class="row spread"><div id="planSummary" class="muted"></div><div class="row"><button id="selectAll" type="button" style="padding:4px 10px;font-size:12px"></button><button id="selectNone" type="button" style="padding:4px 10px;font-size:12px"></button></div></div>
-        <div id="liveNote" class="hint" style="display: none; margin-top: 6px"></div>
-        <div id="lockNote" class="hint" style="display: none; margin-top: 6px; color: var(--danger)"></div>
+        <div class="plan-head">
+          <div id="planSummary" class="summary"></div>
+          <div class="plan-actions">
+            <button id="selectAll" class="chip" type="button"></button>
+            <button id="selectNone" class="chip" type="button"></button>
+          </div>
+        </div>
+        <div id="liveNote" class="note warn" style="display: none"></div>
+        <div id="lockNote" class="note danger" style="display: none"></div>
         <ul id="files" class="files" style="display: none"></ul>
-        <div id="notes" class="hint" style="margin-top: 6px"></div>
-      </div>
-      <div class="row" style="justify-content: flex-end">
-        <button id="lockToggle" type="button"></button>
-        <button id="sessionOnly" type="button" class="danger"></button>
-        <button id="withFiles" type="button" class="primary"></button>
+        <div id="notes" class="hint"></div>
       </div>
       <div id="banner" class="banner" style="display: none"></div>
+      <div class="actions">
+        <button id="lockToggle" class="ghost" type="button"></button>
+        <button id="sessionOnly" class="danger-ghost" type="button"></button>
+        <button id="withFiles" class="primary" type="button"></button>
+      </div>
     </main>
     <script src="app.js"></script>
   </body>
